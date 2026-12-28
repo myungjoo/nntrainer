@@ -27,6 +27,11 @@ jobs:
         # off by default and was otherwise only compiled by the nightly
         # build, so a regression there was invisible to PR CI).
         meson_options: [ "-Denable-fp16=false", "-Denable-fp16=true", "-Denable-fp16=true -Dfp16-impl=wrapper", "-Denable-fp16=false -Denable-fsu=true" ]
+        include:
+          # Native aarch64: the only leg that executes the ARM NEON FP16 kernels.
+          # No CausalLM: its tracked tokenizer prebuilt is x86_64 only.
+          - os: ubuntu-22.04-arm
+            meson_options: "-Denable-fp16=true"
 
     steps:
     - uses: actions/checkout@v4
@@ -69,8 +74,9 @@ jobs:
         causallm_option="-Denable-transformer=false"
         # CausalLM tests: the fp16=true cell runs unittest_mha_core's FP16
         # activation cases, which the fp16=false cell skips.
-        if [ "${{ matrix.meson_options }}" = "-Denable-fp16=false" ] ||
-           [ "${{ matrix.meson_options }}" = "-Denable-fp16=true" ]; then
+        if [ "${{ matrix.os }}" != "ubuntu-22.04-arm" ] &&
+           { [ "${{ matrix.meson_options }}" = "-Denable-fp16=false" ] ||
+             [ "${{ matrix.meson_options }}" = "-Denable-fp16=true" ]; }; then
           causallm_option="-Denable-transformer=true"
         fi
 
@@ -78,7 +84,7 @@ jobs:
           --buildtype=plain \
           --prefix=/usr \
           --sysconfdir=/etc \
-          --libdir=lib/x86_64-linux-gnu \
+          --libdir=lib/$(gcc -dumpmachine) \
           --bindir=lib/nntrainer/bin \
           --includedir=include \
           -Dinstall-app=true \
@@ -95,7 +101,7 @@ jobs:
           ${{ matrix.meson_options }} \
           build
     - name: Check CausalLM model tests are enabled
-      if: ${{ (matrix.meson_options == '-Denable-fp16=false' || matrix.meson_options == '-Denable-fp16=true') && env.rebuild == '1' }}
+      if: ${{ matrix.os != 'ubuntu-22.04-arm' && (matrix.meson_options == '-Denable-fp16=false' || matrix.meson_options == '-Denable-fp16=true') && env.rebuild == '1' }}
       env:
         MESON_OPTIONS: ${{ matrix.meson_options }}
       run: |
